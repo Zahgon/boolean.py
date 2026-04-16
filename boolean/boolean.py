@@ -169,13 +169,13 @@ class BooleanAlgebra(object):
         Return a tuple of this algebra defined elements and types as:
         (TRUE, FALSE, NOT, AND, OR, Symbol)
         """
-        return self.TRUE, self.FALSE, self.NOT, self.AND, self.OR, self.Symbol
+        pass
 
     def symbols(self, *args):
         """
         Return a tuple of symbols building a new Symbol from each argument.
         """
-        return tuple(map(self.Symbol, args))
+        pass
 
     def parse(self, expr, simplify=False):
         """
@@ -195,253 +195,13 @@ class BooleanAlgebra(object):
         a Symbol instance or one of the TOKEN_* constant types.
         See the `tokenize()` method for detailed specification.
         """
-
-        precedence = {self.NOT: 5, self.AND: 10, self.OR: 15, TOKEN_LPAR: 20}
-
-        if isinstance(expr, str):
-            tokenized = self.tokenize(expr)
-        else:
-            tokenized = iter(expr)
-
-        if TRACE_PARSE:
-            tokenized = list(tokenized)
-            print("tokens:")
-            for t in tokenized:
-                print(t)
-            tokenized = iter(tokenized)
-
-        # the abstract syntax tree for this expression that will be build as we
-        # process tokens
-        # the first two items are None
-        # symbol items are appended to this structure
-        ast = [None, None]
-
-        def is_sym(_t):
-            return isinstance(_t, Symbol) or _t in (TOKEN_TRUE, TOKEN_FALSE, TOKEN_SYMBOL)
-
-        def is_operator(_t):
-            return _t in (TOKEN_AND, TOKEN_OR)
-
-        prev_token = None
-        for token_type, token_string, token_position in tokenized:
-            if TRACE_PARSE:
-                print(
-                    "\nprocessing token_type:",
-                    repr(token_type),
-                    "token_string:",
-                    repr(token_string),
-                    "token_position:",
-                    repr(token_position),
-                )
-
-            if prev_token:
-                prev_token_type, _prev_token_string, _prev_token_position = prev_token
-                if TRACE_PARSE:
-                    print("  prev_token:", repr(prev_token))
-
-                if is_sym(prev_token_type) and (
-                    is_sym(token_type)
-                ):  # or token_type == TOKEN_LPAR) :
-                    raise ParseError(
-                        token_type, token_string, token_position, PARSE_INVALID_SYMBOL_SEQUENCE
-                    )
-
-                if is_operator(prev_token_type) and (
-                    is_operator(token_type) or token_type == TOKEN_RPAR
-                ):
-                    raise ParseError(
-                        token_type, token_string, token_position, PARSE_INVALID_OPERATOR_SEQUENCE
-                    )
-
-            else:
-                if is_operator(token_type):
-                    raise ParseError(
-                        token_type, token_string, token_position, PARSE_INVALID_OPERATOR_SEQUENCE
-                    )
-
-            if token_type == TOKEN_SYMBOL:
-                ast.append(self.Symbol(token_string))
-                if TRACE_PARSE:
-                    print(" ast: token_type is TOKEN_SYMBOL: append new symbol", repr(ast))
-
-            elif isinstance(token_type, Symbol):
-                ast.append(token_type)
-                if TRACE_PARSE:
-                    print(" ast: token_type is Symbol): append existing symbol", repr(ast))
-
-            elif token_type == TOKEN_TRUE:
-                ast.append(self.TRUE)
-                if TRACE_PARSE:
-                    print(" ast: token_type is TOKEN_TRUE:", repr(ast))
-
-            elif token_type == TOKEN_FALSE:
-                ast.append(self.FALSE)
-                if TRACE_PARSE:
-                    print(" ast: token_type is TOKEN_FALSE:", repr(ast))
-
-            elif token_type == TOKEN_NOT:
-                ast = [ast, self.NOT]
-                if TRACE_PARSE:
-                    print(" ast: token_type is TOKEN_NOT:", repr(ast))
-
-            elif token_type == TOKEN_AND:
-                ast = self._start_operation(ast, self.AND, precedence)
-                if TRACE_PARSE:
-                    print("  ast:token_type is TOKEN_AND: start_operation", ast)
-
-            elif token_type == TOKEN_OR:
-                ast = self._start_operation(ast, self.OR, precedence)
-                if TRACE_PARSE:
-                    print("  ast:token_type is TOKEN_OR: start_operation", ast)
-
-            elif token_type == TOKEN_LPAR:
-                if prev_token:
-                    # Check that an opening parens is preceded by a function
-                    # or an opening parens
-                    if prev_token_type not in (TOKEN_NOT, TOKEN_AND, TOKEN_OR, TOKEN_LPAR):
-                        raise ParseError(
-                            token_type, token_string, token_position, PARSE_INVALID_NESTING
-                        )
-                ast = [ast, TOKEN_LPAR]
-
-            elif token_type == TOKEN_RPAR:
-                while True:
-                    if ast[0] is None:
-                        raise ParseError(
-                            token_type,
-                            token_string,
-                            token_position,
-                            PARSE_UNBALANCED_CLOSING_PARENS,
-                        )
-
-                    if ast[1] is TOKEN_LPAR:
-                        ast[0].append(ast[2])
-                        if TRACE_PARSE:
-                            print("ast9:", repr(ast))
-                        ast = ast[0]
-                        if TRACE_PARSE:
-                            print("ast10:", repr(ast))
-                        break
-
-                    if isinstance(ast[1], int):
-                        raise ParseError(
-                            token_type,
-                            token_string,
-                            token_position,
-                            PARSE_UNBALANCED_CLOSING_PARENS,
-                        )
-
-                    # the parens are properly nested
-                    # the top ast node should be a function subclass
-                    if not (inspect.isclass(ast[1]) and issubclass(ast[1], Function)):
-                        raise ParseError(
-                            token_type, token_string, token_position, PARSE_INVALID_NESTING
-                        )
-
-                    subex = ast[1](*ast[2:])
-                    ast[0].append(subex)
-                    if TRACE_PARSE:
-                        print("ast11:", repr(ast))
-                    ast = ast[0]
-                    if TRACE_PARSE:
-                        print("ast12:", repr(ast))
-            else:
-                raise ParseError(token_type, token_string, token_position, PARSE_UNKNOWN_TOKEN)
-
-            prev_token = (token_type, token_string, token_position)
-
-        try:
-            while True:
-                if ast[0] is None:
-                    if TRACE_PARSE:
-                        print("ast[0] is None:", repr(ast))
-                    if ast[1] is None:
-                        if TRACE_PARSE:
-                            print("  ast[1] is None:", repr(ast))
-                        if len(ast) != 3:
-                            raise ParseError(error_code=PARSE_INVALID_EXPRESSION)
-                        parsed = ast[2]
-                        if TRACE_PARSE:
-                            print("    parsed = ast[2]:", repr(parsed))
-
-                    else:
-                        # call the function in ast[1] with the rest of the ast as args
-                        parsed = ast[1](*ast[2:])
-                        if TRACE_PARSE:
-                            print("  parsed = ast[1](*ast[2:]):", repr(parsed))
-                    break
-                else:
-                    if TRACE_PARSE:
-                        print("subex = ast[1](*ast[2:]):", repr(ast))
-                    subex = ast[1](*ast[2:])
-                    ast[0].append(subex)
-                    if TRACE_PARSE:
-                        print("  ast[0].append(subex):", repr(ast))
-                    ast = ast[0]
-                    if TRACE_PARSE:
-                        print("    ast = ast[0]:", repr(ast))
-        except TypeError:
-            raise ParseError(error_code=PARSE_INVALID_EXPRESSION)
-
-        if simplify:
-            return parsed.simplify()
-
-        if TRACE_PARSE:
-            print("final parsed:", repr(parsed))
-        return parsed
+        pass
 
     def _start_operation(self, ast, operation, precedence):
         """
         Return an AST where all operations of lower precedence are finalized.
         """
-        if TRACE_PARSE:
-            print("   start_operation:", repr(operation), "AST:", ast)
-
-        op_prec = precedence[operation]
-        while True:
-            if ast[1] is None:
-                # [None, None, x]
-                if TRACE_PARSE:
-                    print("     start_op: ast[1] is None:", repr(ast))
-                ast[1] = operation
-                if TRACE_PARSE:
-                    print("     --> start_op: ast[1] is None:", repr(ast))
-                return ast
-
-            prec = precedence[ast[1]]
-            if prec > op_prec:  # op=&, [ast, |, x, y] -> [[ast, |, x], &, y]
-                if TRACE_PARSE:
-                    print("     start_op: prec > op_prec:", repr(ast))
-                ast = [ast, operation, ast.pop(-1)]
-                if TRACE_PARSE:
-                    print("     --> start_op: prec > op_prec:", repr(ast))
-                return ast
-
-            if prec == op_prec:  # op=&, [ast, &, x] -> [ast, &, x]
-                if TRACE_PARSE:
-                    print("     start_op: prec == op_prec:", repr(ast))
-                return ast
-
-            if not (inspect.isclass(ast[1]) and issubclass(ast[1], Function)):
-                # the top ast node should be a function subclass at this stage
-                raise ParseError(error_code=PARSE_INVALID_NESTING)
-
-            if ast[0] is None:  # op=|, [None, &, x, y] -> [None, |, x&y]
-                if TRACE_PARSE:
-                    print("     start_op: ast[0] is None:", repr(ast))
-                subexp = ast[1](*ast[2:])
-                new_ast = [ast[0], operation, subexp]
-                if TRACE_PARSE:
-                    print("     --> start_op: ast[0] is None:", repr(new_ast))
-                return new_ast
-
-            else:  # op=|, [[ast, &, x], ~, y] -> [ast, &, x, ~y]
-                if TRACE_PARSE:
-                    print("     start_op: else:", repr(ast))
-                ast[0].append(ast[1](*ast[2:]))
-                ast = ast[0]
-                if TRACE_PARSE:
-                    print("     --> start_op: else:", repr(ast))
+        pass
 
     def tokenize(self, expr):
         """
@@ -496,62 +256,7 @@ class BooleanAlgebra(object):
             - True symbols: 1 and True
             - False symbols: 0, False and None
         """
-        if not isinstance(expr, str):
-            raise TypeError(f"expr must be string but it is {type(expr)}.")
-
-        # mapping of lowercase token strings to a token type id for the standard
-        # operators, parens and common true or false symbols, as used in the
-        # default tokenizer implementation.
-        TOKENS = {
-            "*": TOKEN_AND,
-            "&": TOKEN_AND,
-            "and": TOKEN_AND,
-            "+": TOKEN_OR,
-            "|": TOKEN_OR,
-            "or": TOKEN_OR,
-            "~": TOKEN_NOT,
-            "!": TOKEN_NOT,
-            "not": TOKEN_NOT,
-            "(": TOKEN_LPAR,
-            ")": TOKEN_RPAR,
-            "[": TOKEN_LPAR,
-            "]": TOKEN_RPAR,
-            "true": TOKEN_TRUE,
-            "1": TOKEN_TRUE,
-            "false": TOKEN_FALSE,
-            "0": TOKEN_FALSE,
-            "none": TOKEN_FALSE,
-        }
-
-        position = 0
-        length = len(expr)
-
-        while position < length:
-            tok = expr[position]
-
-            sym = tok.isalnum() or tok == "_"
-            if sym:
-                position += 1
-                while position < length:
-                    char = expr[position]
-                    if char.isalnum() or char in self.allowed_in_token:
-                        position += 1
-                        tok += char
-                    else:
-                        break
-                position -= 1
-
-            try:
-                yield TOKENS[tok.lower()], tok, position
-            except KeyError:
-                if sym:
-                    yield TOKEN_SYMBOL, tok, position
-                elif tok not in (" ", "\t", "\r", "\n"):
-                    raise ParseError(
-                        token_string=tok, position=position, error_code=PARSE_UNKNOWN_TOKEN
-                    )
-
-            position += 1
+        pass
 
     def _recurse_distributive(self, expr, operation_inst):
         """
@@ -559,20 +264,7 @@ class BooleanAlgebra(object):
         `expr` expression. Distributivity is considered for the AND or OR
         `operation_inst` instance.
         """
-        if expr.isliteral:
-            return expr
-
-        args = (self._recurse_distributive(arg, operation_inst) for arg in expr.args)
-        args = tuple(arg.simplify() for arg in args)
-        if len(args) == 1:
-            return args[0]
-
-        flattened_expr = expr.__class__(*args)
-
-        dualoperation = operation_inst.dual
-        if isinstance(flattened_expr, dualoperation):
-            flattened_expr = flattened_expr.distributive()
-        return flattened_expr
+        pass
 
     def normalize(self, expr, operation):
         """
@@ -587,45 +279,13 @@ class BooleanAlgebra(object):
 
         The operation must be an AND or OR operation or a subclass.
         """
-        # Ensure that the operation is not NOT
-        assert operation in (
-            self.AND,
-            self.OR,
-        )
-        # Move NOT inwards.
-        expr = expr.literalize()
-        # Simplify first otherwise _recurse_distributive() may take forever.
-        expr = expr.simplify()
-        operation_example = operation(self.TRUE, self.FALSE)
-
-        # For large dual operations build up from normalized subexpressions,
-        # otherwise we can get exponential blowup midway through
-        expr.args = tuple(self.normalize(a, operation) for a in expr.args)
-        if len(expr.args) > 1 and (
-            (operation == self.AND and isinstance(expr, self.OR))
-            or (operation == self.OR and isinstance(expr, self.AND))
-        ):
-            args = expr.args
-            expr_class = expr.__class__
-            expr = args[0]
-            for arg in args[1:]:
-                expr = expr_class(expr, arg)
-                expr = self._recurse_distributive(expr, operation_example)
-                # Canonicalize
-                expr = expr.simplify()
-
-        else:
-            expr = self._recurse_distributive(expr, operation_example)
-            # Canonicalize
-            expr = expr.simplify()
-
-        return expr
+        pass
 
     def cnf(self, expr):
         """
         Return a conjunctive normal form of the `expr` expression.
         """
-        return self.normalize(expr, self.AND)
+        pass
 
     conjunctive_normal_form = cnf
 
@@ -633,7 +293,7 @@ class BooleanAlgebra(object):
         """
         Return a disjunctive normal form of the `expr` expression.
         """
-        return self.normalize(expr, self.OR)
+        pass
 
     disjunctive_normal_form = dnf
 
@@ -672,7 +332,7 @@ class Expression(object):
         Return a set of all associated objects with this expression symbols.
         Include recursively subexpressions objects.
         """
-        return set(s.obj for s in self.symbols)
+        pass
 
     def get_literals(self):
         """
@@ -680,11 +340,7 @@ class Expression(object):
         Include recursively subexpressions symbols.
         This includes duplicates.
         """
-        if self.isliteral:
-            return [self]
-        if not self.args:
-            return []
-        return list(itertools.chain.from_iterable(arg.get_literals() for arg in self.args))
+        pass
 
     @property
     def literals(self):
@@ -692,20 +348,14 @@ class Expression(object):
         Return a set of all literals contained in this expression.
         Include recursively subexpressions literals.
         """
-        return set(self.get_literals())
+        pass
 
     def literalize(self):
         """
         Return an expression where NOTs are only occurring as literals.
         Applied recursively to subexpressions.
         """
-        if self.isliteral:
-            return self
-        args = tuple(arg.literalize() for arg in self.args)
-        if all(arg is self.args[i] for i, arg in enumerate(args)):
-            return self
-
-        return self.__class__(*args)
+        pass
 
     def get_symbols(self):
         """
@@ -713,7 +363,7 @@ class Expression(object):
         Include subexpressions symbols recursively.
         This includes duplicates.
         """
-        return [s if isinstance(s, Symbol) else s.args[0] for s in self.get_literals()]
+        pass
 
     @property
     def symbols(
@@ -724,7 +374,7 @@ class Expression(object):
         Include subexpressions symbols recursively.
         This includes duplicates.
         """
-        return set(self.get_symbols())
+        pass
 
     def subs(self, substitutions, default=None, simplify=False):
         """
@@ -742,68 +392,14 @@ class Expression(object):
         containment as the expression will be returned unmodified if if does not
         contain any of the provided substitutions.
         """
-        # shortcut: check if we have our whole expression as a possible
-        # subsitution source
-        for expr, substitution in substitutions.items():
-            if expr == self:
-                return substitution
-
-        # otherwise, do a proper substitution of subexpressions
-        expr = self._subs(substitutions, default, simplify)
-        return self if expr is None else expr
+        pass
 
     def _subs(self, substitutions, default, simplify):
         """
         Return an expression where all subterms are substituted by the new
         expression using a `substitutions` mapping of: {expr: replacement}
         """
-        # track the new list of unchanged args or replaced args through
-        # a substitution
-        new_arguments = []
-        changed_something = False
-
-        # shortcut for basic logic True or False
-        if self is self.TRUE or self is self.FALSE:
-            return self
-
-        # if the expression has no elements, e.g. is empty, do not apply
-        # substitutions
-        if not self.args:
-            return default
-
-        # iterate the subexpressions: either plain symbols or a subexpressions
-        for arg in self.args:
-            # collect substitutions for exact matches
-            # break as soon as we have a match
-            for expr, substitution in substitutions.items():
-                if arg == expr:
-                    new_arguments.append(substitution)
-                    changed_something = True
-                    break
-
-            # this will execute only if we did not break out of the
-            # loop, e.g. if we did not change anything and did not
-            # collect any substitutions
-            else:
-                # recursively call _subs on each arg to see if we get a
-                # substituted arg
-                new_arg = arg._subs(substitutions, default, simplify)
-                if new_arg is None:
-                    # if we did not collect a substitution for this arg,
-                    # keep the arg as-is, it is not replaced by anything
-                    new_arguments.append(arg)
-                else:
-                    # otherwise, we add the substitution for this arg instead
-                    new_arguments.append(new_arg)
-                    changed_something = True
-
-        if not changed_something:
-            return
-
-        # here we did some substitution: we return a new expression
-        # built from the new_arguments
-        newexpr = self.__class__(*new_arguments)
-        return newexpr.simplify() if simplify else newexpr
+        pass
 
     def simplify(self):
         """
@@ -813,7 +409,7 @@ class Expression(object):
 
         Subclasses override this method to compute actual simplification.
         """
-        return self
+        pass
 
     def __hash__(self):
         """
@@ -919,7 +515,7 @@ class BaseElement(Expression):
         """
         Return a pretty formatted representation of self.
         """
-        return (" " * indent) + repr(self)
+        pass
 
 
 class _TRUE(BaseElement):
@@ -1030,12 +626,7 @@ class Symbol(Expression):
         """
         Return a pretty formatted representation of self.
         """
-        debug_details = ""
-        if debug:
-            debug_details += f"<isliteral={self.isliteral!r}, iscanonical={self.iscanonical!r}>"
-
-        obj = f"'{self.obj}'" if isinstance(self.obj, str) else repr(self.obj)
-        return (" " * indent) + f"{self.__class__.__name__}({debug_details}{obj})"
+        pass
 
 
 class Function(Expression):
@@ -1104,27 +695,7 @@ class Function(Expression):
           Symbol('c')
         )
         """
-        debug_details = ""
-        if debug:
-            debug_details += f"<isliteral={self.isliteral!r}, iscanonical={self.iscanonical!r}"
-            identity = getattr(self, "identity", None)
-            if identity is not None:
-                debug_details += f", identity={identity!r}"
-
-            annihilator = getattr(self, "annihilator", None)
-            if annihilator is not None:
-                debug_details += f", annihilator={annihilator!r}"
-
-            dual = getattr(self, "dual", None)
-            if dual is not None:
-                debug_details += f", dual={dual!r}"
-            debug_details += ">"
-        cls = self.__class__.__name__
-        args = [a.pretty(indent=indent + 2, debug=debug) for a in self.args]
-        pfargs = ",\n".join(args)
-        cur_indent = " " * indent
-        new_line = "" if self.isliteral else "\n"
-        return f"{cur_indent}{cls}({debug_details}{new_line}{pfargs}\n{cur_indent})"
+        pass
 
 
 class NOT(Function):
@@ -1157,10 +728,7 @@ class NOT(Function):
         """
         Return an expression where NOTs are only occurring as literals.
         """
-        expr = self.demorgan()
-        if isinstance(expr, self.__class__):
-            return expr
-        return expr.literalize()
+        pass
 
     def simplify(self):
         """
@@ -1169,47 +737,21 @@ class NOT(Function):
         This means double negations are canceled out and all contained boolean
         objects are in their canonical form.
         """
-        if self.iscanonical:
-            return self
-
-        expr = self.cancel()
-        if not isinstance(expr, self.__class__):
-            return expr.simplify()
-
-        if expr.args[0] in (
-            self.TRUE,
-            self.FALSE,
-        ):
-            return expr.args[0].dual
-
-        expr = self.__class__(expr.args[0].simplify())
-        expr.iscanonical = True
-        return expr
+        pass
 
     def cancel(self):
         """
         Cancel itself and following NOTs as far as possible.
         Returns the simplified expression.
         """
-        expr = self
-        while True:
-            arg = expr.args[0]
-            if not isinstance(arg, self.__class__):
-                return expr
-            expr = arg.args[0]
-            if not isinstance(expr, self.__class__):
-                return expr
+        pass
 
     def demorgan(self):
         """
         Return a expr where the NOT function is moved inward.
         This is achieved by canceling double NOTs and using De Morgan laws.
         """
-        expr = self.cancel()
-        if expr.isliteral or not isinstance(expr, self.NOT):
-            return expr
-        op = expr.args[0]
-        return op.dual(*(self.__class__(arg).cancel() for arg in op.args))
+        pass
 
     def __call__(self, **kwargs):
         """
@@ -1225,14 +767,7 @@ class NOT(Function):
         Return a pretty formatted representation of self.
         Include additional debug details if `debug` is True.
         """
-        debug_details = ""
-        if debug:
-            debug_details += f"<isliteral={self.isliteral!r}, iscanonical={self.iscanonical!r}>"
-        if self.isliteral:
-            pretty_literal = self.args[0].pretty(indent=0, debug=debug)
-            return (" " * indent) + f"{self.__class__.__name__}({debug_details}{pretty_literal})"
-        else:
-            return super(NOT, self).pretty(indent=indent, debug=debug)
+        pass
 
 
 class DualBase(Function):
@@ -1319,114 +854,7 @@ class DualBase(Function):
 
         Other boolean objects are also in their canonical form.
         """
-        # TODO: Refactor DualBase.simplify into different "sub-evals".
-
-        # If self is already canonical do nothing.
-        if self.iscanonical:
-            return self
-
-        # Otherwise bring arguments into canonical form.
-        args = [arg.simplify() for arg in self.args]
-
-        # Create new instance of own class with canonical args.
-        # TODO: Only create new class if some args changed.
-        expr = self.__class__(*args)
-
-        # Literalize before doing anything, this also applies De Morgan's Law
-        expr = expr.literalize()
-
-        # Associativity:
-        #     (A & B) & C = A & (B & C) = A & B & C
-        #     (A | B) | C = A | (B | C) = A | B | C
-        expr = expr.flatten()
-
-        # Annihilation: A & 0 = 0, A | 1 = 1
-        if self.annihilator in expr.args:
-            return self.annihilator
-
-        # Idempotence: A & A = A, A | A = A
-        # this boils down to removing duplicates
-        args = []
-        for arg in expr.args:
-            if arg not in args:
-                args.append(arg)
-        if len(args) == 1:
-            return args[0]
-
-        # Identity: A & 1 = A, A | 0 = A
-        if self.identity in args:
-            args.remove(self.identity)
-            if len(args) == 1:
-                return args[0]
-
-        # Complementation: A & ~A = 0, A | ~A = 1
-        for arg in args:
-            if self.NOT(arg) in args:
-                return self.annihilator
-
-        # Elimination: (A & B) | (A & ~B) = A, (A | B) & (A | ~B) = A
-        i = 0
-        while i < len(args) - 1:
-            j = i + 1
-            ai = args[i]
-            if not isinstance(ai, self.dual):
-                i += 1
-                continue
-            while j < len(args):
-                aj = args[j]
-                if not isinstance(aj, self.dual) or len(ai.args) != len(aj.args):
-                    j += 1
-                    continue
-
-                # Find terms where only one arg is different.
-                negated = None
-                for arg in ai.args:
-                    # FIXME: what does this pass Do?
-                    if arg in aj.args:
-                        pass
-                    elif self.NOT(arg).cancel() in aj.args:
-                        if negated is None:
-                            negated = arg
-                        else:
-                            negated = None
-                            break
-                    else:
-                        negated = None
-                        break
-
-                # If the different arg is a negation simplify the expr.
-                if negated is not None:
-                    # Cancel out one of the two terms.
-                    del args[j]
-                    aiargs = list(ai.args)
-                    aiargs.remove(negated)
-                    if len(aiargs) == 1:
-                        args[i] = aiargs[0]
-                    else:
-                        args[i] = self.dual(*aiargs)
-
-                    if len(args) == 1:
-                        return args[0]
-                    else:
-                        # Now the other simplifications have to be redone.
-                        return self.__class__(*args).simplify()
-                j += 1
-            i += 1
-
-        # Absorption: A & (A | B) = A, A | (A & B) = A
-        # Negative absorption: A & (~A | B) = A & B, A | (~A & B) = A | B
-        args = self.absorb(args)
-        if len(args) == 1:
-            return args[0]
-
-        # Commutativity: A & B = B & A, A | B = B | A
-        if sort:
-            args.sort()
-
-        # Create new (now canonical) expression.
-        expr = self.__class__(*args)
-        expr.iscanonical = True
-        return expr
+        pass
 
     def flatten(self):
         """
@@ -1437,16 +865,7 @@ class DualBase(Function):
 
             A & (B & C) becomes A & B & C.
         """
-        args = list(self.args)
-        i = 0
-        for arg in self.args:
-            if isinstance(arg, self.__class__):
-                args[i : i + 1] = arg.args
-                i += len(arg.args)
-            else:
-                i += 1
-
-        return self.__class__(*args)
+        pass
 
     def absorb(self, args):
         """
@@ -1463,91 +882,14 @@ class DualBase(Function):
 
             A & (~A | B) = A & B, A | (~A & B) = A | B
         """
-        args = list(args)
-        if not args:
-            args = list(self.args)
-        i = 0
-        while i < len(args):
-            absorber = args[i]
-            j = 0
-            while j < len(args):
-                if j == i:
-                    j += 1
-                    continue
-                target = args[j]
-                if not isinstance(target, self.dual):
-                    j += 1
-                    continue
-
-                # Absorption
-                if absorber in target:
-                    del args[j]
-                    if j < i:
-                        i -= 1
-                    continue
-
-                # Negative absorption
-                neg_absorber = self.NOT(absorber).cancel()
-                if neg_absorber in target:
-                    b = target.subtract(neg_absorber, simplify=False)
-                    if b is None:
-                        del args[j]
-                        if j < i:
-                            i -= 1
-                        continue
-                    else:
-                        if b in args:
-                            del args[j]
-                            if j < i:
-                                i -= 1
-                        else:
-                            args[j] = b
-                        j += 1
-                        continue
-
-                if isinstance(absorber, self.dual):
-                    remove = None
-                    for arg in absorber.args:
-                        narg = self.NOT(arg).cancel()
-                        if arg in target.args:
-                            pass
-                        elif narg in target.args:
-                            if remove is None:
-                                remove = narg
-                            else:
-                                remove = None
-                                break
-                        else:
-                            remove = None
-                            break
-                    if remove is not None:
-                        args[j] = target.subtract(remove, simplify=True)
-                j += 1
-            i += 1
-
-        return args
+        pass
 
     def subtract(self, expr, simplify):
         """
         Return a new expression where the `expr` expression has been removed
         from this expression if it exists.
         """
-        args = self.args
-        if expr in self.args:
-            args = list(self.args)
-            args.remove(expr)
-        elif isinstance(expr, self.__class__):
-            if all(arg in self.args for arg in expr.args):
-                args = tuple(arg for arg in self.args if arg not in expr)
-        if len(args) == 0:
-            return None
-        if len(args) == 1:
-            return args[0]
-
-        newexpr = self.__class__(*args)
-        if simplify:
-            newexpr = newexpr.simplify()
-        return newexpr
+        pass
 
     def distributive(self):
         """
@@ -1558,21 +900,7 @@ class DualBase(Function):
             A & (B|C) = (A&B) | (A&C)
             A | (B&C) = (A|B) & (A|C)
         """
-        dual = self.dual
-        args = list(self.args)
-        for i, arg in enumerate(args):
-            if isinstance(arg, dual):
-                args[i] = arg.args
-            else:
-                args[i] = (arg,)
-
-        prod = itertools.product(*args)
-        args = tuple(self.__class__(*arg).simplify() for arg in prod)
-
-        if len(args) == 1:
-            return args[0]
-        else:
-            return dual(*args)
+        pass
 
     def __lt__(self, other):
         comparator = Expression.__lt__(self, other)
